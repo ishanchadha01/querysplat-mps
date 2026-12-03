@@ -113,14 +113,17 @@ class VGGTEncoder(nn.Module):
         self.aggregator.load_state_dict(
             {k.removeprefix("aggregator."): v for k, v in state.items() if k.startswith("aggregator.")},
             strict=True,
+            assign=True,
         )
         self.camera_head.load_state_dict(
             {k.removeprefix("camera_head."): v for k, v in state.items() if k.startswith("camera_head.")},
             strict=True,
+            assign=True,
         )
         self.depth_head.load_state_dict(
             {k.removeprefix("dense_head."): v for k, v in state.items() if k.startswith("dense_head.")},
             strict=True,
+            assign=True,
         )
         del state
 

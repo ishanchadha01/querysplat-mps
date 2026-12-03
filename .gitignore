@@ -1,4 +1,5 @@
 __pycache__/
+.venv/
 *.py[cod]
 .pytest_cache/
 outputs/
@@ -8,3 +9,4 @@ checkpoints/*.safetensors
 checkpoints/.cache/
 /huggingface
 /tests/
+/data/smoke_scene/

@@ -6,11 +6,10 @@ Original fused_ssim doesn't support vmap. This version provides re-wraps their C
 """
 
 import torch
+import torch.nn.functional as F
 
 if torch.cuda.is_available():
     from fused_ssim_cuda import fusedssim, fusedssim_backward
-elif torch.mps.is_available():
-    from fused_ssim_mps import fusedssim, fusedssim_backward
 elif hasattr(torch, 'xpu') and torch.xpu.is_available():
     from fused_ssim_xpu import fusedssim, fusedssim_backward
 
@@ -131,6 +130,9 @@ class FusedSSIMMap(torch.autograd.Function):
         return unfolded_result, out_dims
 
 def fused_ssim(img1, img2, padding="same", train=True):
+    if img1.device.type == "mps":
+        return _pytorch_ssim(img1, img2, padding)
+
     C1 = 0.01 ** 2
     C2 = 0.03 ** 2
 
@@ -142,3 +144,32 @@ def fused_ssim(img1, img2, padding="same", train=True):
     result = FusedSSIMMap.apply(C1, C2, img1, img2, padding, train)
     ssim_map = result[0] if isinstance(result, tuple) else result
     return ssim_map.mean()
+
+
+def _pytorch_ssim(img1, img2, padding="same"):
+    """Differentiable SSIM fallback for MPS, where the fused extension is unstable."""
+    assert padding in allowed_padding
+    channels = img1.shape[1]
+    coords = torch.arange(11, device=img1.device, dtype=img1.dtype) - 5
+    kernel_1d = torch.exp(-(coords.square()) / (2 * 1.5 ** 2))
+    kernel_1d = kernel_1d / kernel_1d.sum()
+    kernel_2d = torch.outer(kernel_1d, kernel_1d)
+    kernel = kernel_2d.expand(channels, 1, 11, 11).contiguous()
+    pad = 5 if padding == "same" else 0
+
+    def filter_image(value):
+        return F.conv2d(value, kernel, padding=pad, groups=channels)
+
+    mu1 = filter_image(img1)
+    mu2 = filter_image(img2)
+    mu1_sq = mu1.square()
+    mu2_sq = mu2.square()
+    mu12 = mu1 * mu2
+    sigma1_sq = filter_image(img1.square()) - mu1_sq
+    sigma2_sq = filter_image(img2.square()) - mu2_sq
+    sigma12 = filter_image(img1 * img2) - mu12
+    c1 = 0.01 ** 2
+    c2 = 0.03 ** 2
+    numerator = (2 * mu12 + c1) * (2 * sigma12 + c2)
+    denominator = (mu1_sq + mu2_sq + c1) * (sigma1_sq + sigma2_sq + c2)
+    return (numerator / denominator).mean()

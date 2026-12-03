@@ -808,15 +808,17 @@ def save_gaussian_scale_distribution(
     plt.close(fig)
     return png_path
 
-def _cuda_sync(device: torch.device):
+def _device_sync(device: torch.device):
     if device.type == "cuda" and torch.cuda.is_available():
         torch.cuda.synchronize(device)
+    elif device.type == "mps" and torch.backends.mps.is_available():
+        torch.mps.synchronize()
 
 def timed_inference_call(device: torch.device, fn):
-    _cuda_sync(device)
+    _device_sync(device)
     start_time = time.perf_counter()
     result = fn()
-    _cuda_sync(device)
+    _device_sync(device)
     return result, time.perf_counter() - start_time
 
 def save_inference_timing(timing_info: dict, output_dir: str):

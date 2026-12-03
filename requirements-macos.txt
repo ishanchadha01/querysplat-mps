@@ -1,0 +1,16 @@
+torch==2.15.0
+torchvision==0.29.2
+numpy
+pillow
+safetensors
+einops
+# Metal port of gsplat. This packaging-fixed fork includes the .metal shaders.
+mpsplat @ git+https://github.com/HenryGetz/mpsplat.git@8b9f317f4de2f6087730ea432d5e2d369eeaf720
+lpips
+plyfile
+pyyaml
+matplotlib
+scipy
+scikit-image
+tqdm
+huggingface_hub

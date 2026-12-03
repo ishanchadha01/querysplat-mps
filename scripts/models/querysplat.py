@@ -156,9 +156,15 @@ class QuerySplat(nn.Module):
 
     def _encoder_features(self, encoder_input: ModelInputEncoder):
         vggt_output, cam_view, intrinsics, _ = self.vggt_encoder.forward_with_cameras(
-            encoder_input.images_rgb_unnormalized,
+            encoder_input.images_rgb_unnormalized.float(),
             image_hw=self.img_size,
         )
+        target_dtype = encoder_input.images_rgb.dtype
+        vggt_output.tokens = vggt_output.tokens.to(dtype=target_dtype)
+        if vggt_output.eye_token is not None:
+            vggt_output.eye_token = vggt_output.eye_token.to(dtype=target_dtype)
+        if vggt_output.layer_weights is not None:
+            vggt_output.layer_weights = vggt_output.layer_weights.to(dtype=target_dtype)
         plucker = self._plucker_from_vggt_cameras(
             cam_view,
             intrinsics,

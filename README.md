@@ -1,12 +1,15 @@
 <h1 align="center">QuerySplat: Decoupling Geometry and Appearance Representations in 3DGS Prediction</h1>
 
-<p align="center">Official implementation of <strong>QuerySplat</strong>.</p>
+<p align="center"><strong>Experimental Apple Silicon / MPS adaptation</strong> of the official QuerySplat implementation.</p>
 
 <p align="center"><a href="https://inspatio.github.io/querysplat/">Project Page</a> &nbsp;|&nbsp; <a href="https://huggingface.co/inspatio/querysplat">Hugging Face</a> &nbsp;|&nbsp; <a href="https://arxiv.org/abs/2608.01186">arXiv</a></p>
 
 <p align="center"><img src="assets/teaser.png" alt="QuerySplat teaser" width="100%"></p>
 
-This repository contains the official inference implementation of QuerySplat. The release includes custom-image preprocessing, 3D Gaussian prediction and rendering, VGGT-Omega camera/depth prediction, and optional test-time optimization (TTO).
+> [!NOTE]
+> This repository builds on [inspatio/QuerySplat](https://github.com/inspatio/QuerySplat) and adds an experimental PyTorch MPS inference path for Apple Silicon. It has been tested end to end on an M3 Mac with 16 GB of unified memory using two input images. Model weights are not included and must be downloaded from their official sources. See [MACOS_MPS.md](MACOS_MPS.md) for setup, commands, and current limitations.
+
+QuerySplat includes custom-image preprocessing, 3D Gaussian prediction and rendering, VGGT-Omega camera/depth prediction, and optional test-time optimization (TTO).
 
 ## Updates
 
@@ -14,6 +17,24 @@ This repository contains the official inference implementation of QuerySplat. Th
 - **2026-08-04**: Initial release of QuerySplat inference code and pretrained weights.
 
 ## Installation
+
+### Apple Silicon / MPS (experimental)
+
+Use Python 3.12 and the dedicated macOS requirements. The current tested environment uses PyTorch 2.15 and the Metal port of `gsplat`:
+
+```bash
+git clone https://github.com/ishanchadha01/querysplat-mps.git
+cd querysplat-mps
+
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements-macos.txt
+```
+
+Continue with [the macOS MPS guide](MACOS_MPS.md) to download the gated weights and run inference. The weights and generated reconstructions are excluded from Git.
+
+### Linux / CUDA
 
 QuerySplat requires Linux, a CUDA-capable NVIDIA GPU, and CUDA-enabled PyTorch. The release has been tested with Python 3.12, PyTorch 2.11, and CUDA 12.8.
 

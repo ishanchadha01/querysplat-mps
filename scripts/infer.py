@@ -8,6 +8,8 @@ from __future__ import annotations
 import argparse
 import os
 
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+
 import numpy as np
 import torch
 import torchvision.transforms as transforms
@@ -54,6 +56,18 @@ def parse_args():
     )
     parser.add_argument("--input_folder", required=True)
     parser.add_argument("--output_dir", required=True)
+    parser.add_argument(
+        "--device",
+        choices=("auto", "cuda", "mps"),
+        default="auto",
+        help="Execution device. 'auto' selects CUDA first, then Apple MPS.",
+    )
+    parser.add_argument(
+        "--precision",
+        choices=("auto", "float32", "float16"),
+        default="auto",
+        help="Model precision. 'auto' uses float16 on MPS and float32 on CUDA.",
+    )
     parser.add_argument(
         "--gaussian_save_opacity_threshold",
         nargs="+",
@@ -139,7 +153,7 @@ def load_querysplat_checkpoint(model: QuerySplat, path: str) -> None:
     forbidden = [key for key in checkpoint if key.startswith(VENDOR_PREFIXES)]
     if forbidden:
         raise ValueError(f"QuerySplat checkpoint contains VGGT-Omega tensors: {forbidden[:3]}")
-    incompatible = model.load_state_dict(checkpoint, strict=False)
+    incompatible = model.load_state_dict(checkpoint, strict=False, assign=True)
     if incompatible.unexpected_keys:
         raise ValueError(f"Unexpected QuerySplat keys: {incompatible.unexpected_keys}")
     invalid_missing = [
@@ -153,7 +167,7 @@ def load_querysplat_checkpoint(model: QuerySplat, path: str) -> None:
 def predict_cameras_and_depths(model: QuerySplat, model_input: ModelInput):
     cam_view, intrinsics, pose_enc, depth, depth_conf = (
         model.vggt_encoder.predict_cameras_and_depths(
-            model_input.encoder.images_rgb_unnormalized,
+            model_input.encoder.images_rgb_unnormalized.float(),
             image_hw=model.img_size,
         )
     )
@@ -166,9 +180,37 @@ def predict_cameras_and_depths(model: QuerySplat, model_input: ModelInput):
     }
 
 
+def resolve_device(requested: str) -> torch.device:
+    if requested == "auto":
+        if torch.cuda.is_available():
+            return torch.device("cuda")
+        if torch.backends.mps.is_available():
+            return torch.device("mps")
+        raise RuntimeError("No supported accelerator found (CUDA or Apple MPS)")
+    if requested == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA was requested but is unavailable")
+    if requested == "mps" and not torch.backends.mps.is_available():
+        raise RuntimeError("Apple MPS was requested but is unavailable")
+    return torch.device(requested)
+
+
+def resolve_dtype(requested: str, device: torch.device) -> torch.dtype:
+    if requested == "auto":
+        return torch.float16 if device.type == "mps" else torch.float32
+    return {"float32": torch.float32, "float16": torch.float16}[requested]
+
+
+def prepare_model_precision(model: QuerySplat, dtype: torch.dtype) -> QuerySplat:
+    if dtype == torch.float32:
+        return model
+    model = model.to(dtype=dtype)
+    # VGGT-Omega's camera geometry is numerically unstable in float16 on MPS.
+    # Keep the geometry backbone in fp32 and use fp16 for QuerySplat's decoder.
+    model.vggt_encoder.float()
+    return model
+
+
 def validate_args(args, tto_steps: list[int], thresholds: list[float]) -> None:
-    if not torch.cuda.is_available():
-        raise RuntimeError("This release requires a CUDA device")
     if not thresholds or any(not 0 <= value <= 1 for value in thresholds):
         raise ValueError("Opacity thresholds must be in [0, 1]")
     if args.vggt_depth_pointcloud_target_points is not None:
@@ -188,6 +230,8 @@ def validate_args(args, tto_steps: list[int], thresholds: list[float]) -> None:
 
 def main():
     args = parse_args()
+    device = resolve_device(args.device)
+    dtype = resolve_dtype(args.precision, device)
     thresholds = sorted(set(parse_number_list(
         args.gaussian_save_opacity_threshold,
         float,
@@ -203,15 +247,19 @@ def main():
     sources = [(os.path.splitext(os.path.basename(path))[0], path) for path in image_paths]
     print(f"Using {len(image_paths)} custom input images")
 
-    device = torch.device("cuda")
-    model = QuerySplat(options).to(device)
+    print(f"Using device: {device} ({dtype})")
+    model = QuerySplat(options)
     load_querysplat_checkpoint(model, args.checkpoint)
+    model = prepare_model_precision(model, dtype)
+    model = model.to(device)
     model.eval()
     model_input = build_model_input(images)
     model_input = ModelInput(
         encoder=ModelInputEncoder(
-            images_rgb=model_input.encoder.images_rgb.to(device),
-            images_rgb_unnormalized=model_input.encoder.images_rgb_unnormalized.to(device),
+            images_rgb=model_input.encoder.images_rgb.to(device=device, dtype=dtype),
+            images_rgb_unnormalized=model_input.encoder.images_rgb_unnormalized.to(
+                device=device, dtype=dtype
+            ),
         ),
         decoder=model_input.decoder,
     )
